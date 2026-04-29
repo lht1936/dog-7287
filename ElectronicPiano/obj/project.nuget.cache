@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "STZO8kxar0Q=",
+  "success": true,
+  "projectFilePath": "/Users/linhongting/Documents/dog-7287/ElectronicPiano/ElectronicPiano.csproj",
+  "expectedPackageFiles": [
+    "/Users/linhongting/.nuget/packages/microsoft.windowsdesktop.app.ref/10.0.7/microsoft.windowsdesktop.app.ref.10.0.7.nupkg.sha512"
+  ],
+  "logs": []
+}
