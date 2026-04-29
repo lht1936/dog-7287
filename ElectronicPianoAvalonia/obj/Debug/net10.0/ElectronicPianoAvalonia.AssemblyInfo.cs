@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ElectronicPianoAvalonia")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+8a232960e0cddf2ed140620a3d983a7936f7df65")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+d6fd8b6ac103072da00b06b52ab2967b130ab670")]
 [assembly: System.Reflection.AssemblyProductAttribute("ElectronicPianoAvalonia")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ElectronicPianoAvalonia")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
