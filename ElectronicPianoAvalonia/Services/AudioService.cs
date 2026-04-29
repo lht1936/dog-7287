@@ -20,6 +20,7 @@ public class AudioService : IAudioService
     private const int SampleRate = 44100;
     private const int Channels = 1;
     private const int BitsPerSample = 16;
+    private const double NoteDuration = 1.5;
     
     private readonly Dictionary<string, string> _instrumentNames = new()
     {
@@ -33,46 +34,39 @@ public class AudioService : IAudioService
 
     private InstrumentType _currentInstrument = InstrumentType.Piano;
     private readonly string _tempDirectory;
-    private readonly Dictionary<int, Process> _playingProcesses = new();
+    private readonly HashSet<string> _generatedNotes = new();
     private bool _disposed;
 
     public AudioService()
     {
-        _tempDirectory = Path.Combine(Path.GetTempPath(), "ElectronicPiano");
+        _tempDirectory = Path.Combine(Path.GetTempPath(), "ElectronicPiano_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDirectory);
+        Debug.WriteLine($"临时目录: {_tempDirectory}");
     }
 
     public void PlayNote(Note note)
     {
         try
         {
-            string wavPath = GenerateWavFile(note);
+            string wavPath = GetOrGenerateWavFile(note);
             
             if (File.Exists(wavPath))
             {
-                PlayWavFile(wavPath, note.MidiNoteNumber);
+                PlayWavFile(wavPath);
+            }
+            else
+            {
+                Debug.WriteLine($"WAV文件不存在: {wavPath}");
             }
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"播放音符失败: {ex.Message}");
+            Debug.WriteLine($"播放音符失败: {ex.Message}\n{ex.StackTrace}");
         }
     }
 
     public void StopNote(Note note)
     {
-        if (_playingProcesses.TryGetValue(note.MidiNoteNumber, out var process))
-        {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill();
-                }
-            }
-            catch { }
-            _playingProcesses.Remove(note.MidiNoteNumber);
-        }
     }
 
     public void SetInstrument(int instrumentType)
@@ -80,6 +74,7 @@ public class AudioService : IAudioService
         if (instrumentType >= 0 && instrumentType < _instrumentNames.Count)
         {
             _currentInstrument = (InstrumentType)instrumentType;
+            Debug.WriteLine($"切换乐器: {_currentInstrument}");
         }
     }
 
@@ -88,36 +83,53 @@ public class AudioService : IAudioService
         return _instrumentNames.Keys.ToList();
     }
 
-    private string GenerateWavFile(Note note)
+    private string GetOrGenerateWavFile(Note note)
     {
-        string fileName = $"{note.Name}_{_currentInstrument}.wav";
-        string filePath = Path.Combine(_tempDirectory, fileName);
+        string noteKey = $"{note.Name}_{_currentInstrument}";
+        string filePath = Path.Combine(_tempDirectory, $"{noteKey}.wav");
 
-        if (File.Exists(filePath))
+        if (_generatedNotes.Contains(noteKey))
         {
             return filePath;
         }
 
-        float[] samples = GenerateAudioSamples(note);
-        
-        using (var fs = new FileStream(filePath, FileMode.Create))
+        try
+        {
+            float[] samples = GenerateAudioSamples(note);
+            WriteWavFile(filePath, samples);
+            _generatedNotes.Add(noteKey);
+            Debug.WriteLine($"生成WAV文件: {filePath}, 大小: {new FileInfo(filePath).Length} 字节");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"生成WAV文件失败: {ex.Message}\n{ex.StackTrace}");
+        }
+
+        return filePath;
+    }
+
+    private void WriteWavFile(string filePath, float[] samples)
+    {
+        int sampleCount = samples.Length;
+        int bytesPerSample = BitsPerSample / 8;
+        int dataSize = sampleCount * bytesPerSample;
+        int fileSize = 36 + dataSize;
+
+        using (var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write))
         using (var bw = new BinaryWriter(fs))
         {
-            int dataSize = samples.Length * BitsPerSample / 8;
-            int fileSize = 36 + dataSize;
-
-            bw.Write(new char[] { 'R', 'I', 'F', 'F' });
+            bw.Write(new byte[] { (byte)'R', (byte)'I', (byte)'F', (byte)'F' });
             bw.Write(fileSize);
-            bw.Write(new char[] { 'W', 'A', 'V', 'E' });
-            bw.Write(new char[] { 'f', 'm', 't', ' ' });
+            bw.Write(new byte[] { (byte)'W', (byte)'A', (byte)'V', (byte)'E' });
+            bw.Write(new byte[] { (byte)'f', (byte)'m', (byte)'t', (byte)' ' });
             bw.Write(16);
             bw.Write((short)1);
             bw.Write((short)Channels);
             bw.Write(SampleRate);
-            bw.Write(SampleRate * Channels * BitsPerSample / 8);
-            bw.Write((short)(Channels * BitsPerSample / 8));
+            bw.Write(SampleRate * Channels * bytesPerSample);
+            bw.Write((short)(Channels * bytesPerSample));
             bw.Write((short)BitsPerSample);
-            bw.Write(new char[] { 'd', 'a', 't', 'a' });
+            bw.Write(new byte[] { (byte)'d', (byte)'a', (byte)'t', (byte)'a' });
             bw.Write(dataSize);
 
             foreach (float sample in samples)
@@ -126,14 +138,11 @@ public class AudioService : IAudioService
                 bw.Write(intSample);
             }
         }
-
-        return filePath;
     }
 
     private float[] GenerateAudioSamples(Note note)
     {
-        double duration = 2.0;
-        int sampleCount = (int)(duration * SampleRate);
+        int sampleCount = (int)(NoteDuration * SampleRate);
         float[] samples = new float[sampleCount];
 
         double frequency = note.Frequency;
@@ -275,9 +284,9 @@ public class AudioService : IAudioService
     private void ApplyEnvelope(float[] samples, int sampleCount)
     {
         int attackSamples = (int)(0.05 * SampleRate);
-        int decaySamples = (int)(0.2 * SampleRate);
+        int decaySamples = (int)(0.15 * SampleRate);
         int sustainStart = attackSamples + decaySamples;
-        double sustainLevel = 0.7;
+        double sustainLevel = 0.6;
         
         for (int i = 0; i < sampleCount; i++)
         {
@@ -301,65 +310,65 @@ public class AudioService : IAudioService
         }
     }
 
-    private void PlayWavFile(string filePath, int midiNoteNumber)
+    private void PlayWavFile(string filePath)
     {
         try
         {
-            if (_playingProcesses.TryGetValue(midiNoteNumber, out var existingProcess))
-            {
-                try
-                {
-                    if (!existingProcess.HasExited)
-                    {
-                        existingProcess.Kill();
-                    }
-                }
-                catch { }
-                _playingProcesses.Remove(midiNoteNumber);
-            }
+            Debug.WriteLine($"尝试播放: {filePath}");
 
-            ProcessStartInfo startInfo;
-            
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             {
-                startInfo = new ProcessStartInfo
+                var startInfo = new ProcessStartInfo
                 {
-                    FileName = "afplay",
+                    FileName = "/usr/bin/afplay",
                     Arguments = $"\"{filePath}\"",
                     UseShellExecute = false,
-                    CreateNoWindow = true
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
                 };
+
+                var process = Process.Start(startInfo);
+                if (process != null)
+                {
+                    process.EnableRaisingEvents = true;
+                    process.Exited += (s, e) =>
+                    {
+                        try
+                        {
+                            Debug.WriteLine($"afplay 退出代码: {process.ExitCode}");
+                        }
+                        catch { }
+                    };
+                    Debug.WriteLine($"afplay 进程已启动");
+                }
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                startInfo = new ProcessStartInfo
+                var startInfo = new ProcessStartInfo
                 {
                     FileName = "powershell",
-                    Arguments = $"-c (New-Object Media.SoundPlayer \"{filePath}\").PlaySync()",
+                    Arguments = $"-c (New-Object Media.SoundPlayer \"{filePath}\").Play()",
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                Process.Start(startInfo);
             }
             else
             {
-                startInfo = new ProcessStartInfo
+                var startInfo = new ProcessStartInfo
                 {
                     FileName = "aplay",
                     Arguments = $"\"{filePath}\"",
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
-            }
-
-            var process = Process.Start(startInfo);
-            if (process != null)
-            {
-                _playingProcesses[midiNoteNumber] = process;
+                Process.Start(startInfo);
             }
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"播放WAV文件失败: {ex.Message}");
+            Debug.WriteLine($"播放WAV文件失败: {ex.Message}\n{ex.StackTrace}");
         }
     }
 
@@ -367,27 +376,18 @@ public class AudioService : IAudioService
     {
         if (!_disposed)
         {
-            foreach (var process in _playingProcesses.Values)
-            {
-                try
-                {
-                    if (!process.HasExited)
-                    {
-                        process.Kill();
-                    }
-                }
-                catch { }
-            }
-            _playingProcesses.Clear();
-
             try
             {
                 if (Directory.Exists(_tempDirectory))
                 {
                     Directory.Delete(_tempDirectory, true);
+                    Debug.WriteLine($"清理临时目录: {_tempDirectory}");
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"清理临时目录失败: {ex.Message}");
+            }
 
             _disposed = true;
         }
